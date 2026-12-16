@@ -44,6 +44,12 @@ final class VehicleStore {
     private(set) var pending: PendingCommand?
     /// The latest command and how far it got, for the banner above the tab bar.
     private(set) var command: CommandProgress?
+    /// Which kind of climate start is being sent, so only that button spins.
+    private(set) var startingClimate: ClimateMode?
+    /// The last climate run started from this phone (see `ClimateSession`).
+    private(set) var climateSession: ClimateSession? = ClimateSession.last {
+        didSet { ClimateSession.last = climateSession }
+    }
     var errorMessage: String?
     /// Hyundai rejected the saved PIN; ask for it again instead of showing an error.
     var showPinSheet = false
@@ -199,12 +205,27 @@ final class VehicleStore {
     func lock() async { await run(.lock, .lock) { $0.lockStatus = .locked } }
     func unlock() async { await run(.unlock, .unlock) { $0.lockStatus = .unlocked } }
 
-    func startClimate(_ preset: ClimatePreset) async {
+    /// - Parameter mode: Warm up / Cool down pass theirs; a custom start is judged
+    ///   by its temperature (see `ClimateMode`).
+    func startClimate(_ preset: ClimatePreset, mode: ClimateMode? = nil) async {
         let options = Self.climateOptions(for: preset)
-        await run(.startClimate(options), .climateStart) {
+        let session = ClimateSession(preset: preset, mode: mode)
+        guard pending == nil else { return }
+        startingClimate = session.mode
+        defer { startingClimate = nil }
+        await run(.startClimate(options), .climateStart, onSent: {
+            self.startingClimate = nil
+            self.climateSession = session
+        }) {
             $0.climateStatus.airControlOn = true
             $0.climateStatus.temperature = options.temperature
+            $0.climateStatus.defrostOn = options.defrost
         }
+    }
+
+    /// What the climate is doing right now, for the orange/blue look.
+    func climate(at now: Date = .now) -> ClimateState? {
+        ClimateState.current(status, session: climateSession, reportedAt: statusDate, now: now)
     }
 
     nonisolated static func climateOptions(for preset: ClimatePreset) -> ClimateOptions {
@@ -219,7 +240,11 @@ final class VehicleStore {
         return options
     }
 
-    func stopClimate() async { await run(.stopClimate, .climateStop) { $0.climateStatus.airControlOn = false } }
+    func stopClimate() async {
+        await run(.stopClimate, .climateStop, onSent: { self.climateSession = nil }) {
+            $0.climateStatus.airControlOn = false
+        }
+    }
     func startCharge() async { await run(.startCharge, .chargeStart) { $0.evStatus?.charging = true } }
     func stopCharge() async { await run(.stopCharge, .chargeStop) { $0.evStatus?.charging = false } }
 
@@ -241,6 +266,7 @@ final class VehicleStore {
     /// Once Hyundai accepts it, the screen shows the expected result while the
     /// banner says "Waiting for car…"; the car's own report then confirms it.
     private func run(_ command: VehicleCommand, _ kind: PendingCommand,
+                     onSent: () -> Void = {},
                      optimistic: (inout VehicleStatus) -> Void) async {
         guard let service, pending == nil else { return }
         pending = kind
@@ -251,6 +277,7 @@ final class VehicleStore {
                     show(progress)
                     if progress.phase == .waiting || progress.phase == .accepted {
                         pending = nil
+                        onSent()
                         if var updated = status { optimistic(&updated); status = updated }
                     }
                 },
@@ -285,6 +312,7 @@ final class VehicleStore {
 
     /// Coming back to the app: pick up a command sent from a widget or Siri.
     func syncCommandFromWidgets() {
+        climateSession = ClimateSession.last   // a widget or Siri may have started or stopped it
         guard let shared = CommandLog.load(), shared.id != command?.id,
               shared.isVisible(at: .now), shared.updatedAt > .now.addingTimeInterval(-60) || shared.inFlight
         else { return }

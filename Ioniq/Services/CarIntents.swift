@@ -26,6 +26,18 @@ enum CarActions {
     static func climate(_ preset: ClimatePreset) -> VehicleCommand {
         .startClimate(VehicleStore.climateOptions(for: preset))
     }
+
+    /// Starts a preset and remembers it, so the app shows it warming or cooling.
+    static func startClimate(_ preset: ClimatePreset, mode: ClimateMode, watchFor: TimeInterval = 0) async throws {
+        let startedAt = Date.now
+        try await send(climate(preset), as: .climateStart, watchFor: watchFor)
+        ClimateSession.last = ClimateSession(preset: preset, mode: mode, startedAt: startedAt)
+    }
+
+    static func stopClimate(watchFor: TimeInterval = 0) async throws {
+        try await send(.stopClimate, as: .climateStop, watchFor: watchFor)
+        ClimateSession.last = nil
+    }
 }
 
 enum CarIntentError: Error, CustomLocalizedStringResourceConvertible {
@@ -65,7 +77,7 @@ struct WarmUpIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let preset = AppSettings().winter
-        try await CarActions.send(CarActions.climate(preset), as: .climateStart)
+        try await CarActions.startClimate(preset, mode: .warming)
         return .result(dialog: "Warming up to \(Int(preset.temperatureF))° for \(preset.minutes) minutes.")
     }
 }
@@ -77,7 +89,7 @@ struct CoolDownIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let preset = AppSettings().summer
-        try await CarActions.send(CarActions.climate(preset), as: .climateStart)
+        try await CarActions.startClimate(preset, mode: .cooling)
         return .result(dialog: "Cooling down to \(Int(preset.temperatureF))° for \(preset.minutes) minutes.")
     }
 }
@@ -87,7 +99,7 @@ struct StopClimateIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await CarActions.send(.stopClimate, as: .climateStop)
+        try await CarActions.stopClimate()
         return .result(dialog: "Turning climate off.")
     }
 }
@@ -139,12 +151,11 @@ struct CarShortcuts: AppShortcutsProvider {
 enum WidgetCommands {
     static func perform(_ action: WidgetCarAction) async throws {
         let settings = AppSettings()
-        let command: VehicleCommand = switch action {
-        case .lock: .lock
-        case .warmUp: CarActions.climate(settings.winter)
-        case .coolDown: CarActions.climate(settings.summer)
-        case .stopClimate: .stopClimate
+        switch action {
+        case .lock: try await CarActions.send(.lock, as: .lock, watchFor: 20)
+        case .warmUp: try await CarActions.startClimate(settings.winter, mode: .warming, watchFor: 20)
+        case .coolDown: try await CarActions.startClimate(settings.summer, mode: .cooling, watchFor: 20)
+        case .stopClimate: try await CarActions.stopClimate(watchFor: 20)
         }
-        try await CarActions.send(command, as: action.command, watchFor: 20)
     }
 }

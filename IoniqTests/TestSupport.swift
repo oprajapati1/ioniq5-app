@@ -70,7 +70,7 @@ enum Fixtures {
     /// Clears the app's saved state that tests touch.
     static func resetDefaults() {
         for key in ["pin.rejected", "pin.lockedUntil", "liveRead.last",
-                    "leftOpen.due", "leftOpen.checkedFor", "leftOpen.alerted"] {
+                    "leftOpen.due", "leftOpen.checkedFor", "leftOpen.alerted", "climate.session.v1"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         CommandLog.clear()

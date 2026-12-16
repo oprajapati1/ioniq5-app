@@ -8,8 +8,16 @@ struct ClimateView: View {
 
     enum EditTarget: String, Identifiable { case cool, warm; var id: String { rawValue } }
 
-    private var isOn: Bool { store.status?.climateStatus.airControlOn == true }
-    private var busy: Bool { store.pending == .climateStart || store.pending == .climateStop }
+    @State private var tick = 0   // bumps every 20 s so times stay current
+    private var now: Date { _ = tick; return .now }
+
+    private var climate: ClimateState? { store.climate(at: now) }
+    private var isOn: Bool { climate != nil }
+    /// The power button started the run being sent (not a preset chip).
+    @State private var powerStarting = false
+    private var busy: Bool { store.pending == .climateStop || (powerStarting && store.pending == .climateStart) }
+    private func chipBusy(_ mode: ClimateMode) -> Bool { !powerStarting && store.startingClimate == mode }
+    private var tint: Color { climate?.mode.tint ?? Theme.accent }
 
     var body: some View {
         ScrollView {
@@ -17,16 +25,25 @@ struct ClimateView: View {
                 .containerRelativeFrame(.vertical, alignment: .top)
         }
         .scrollIndicators(.hidden)
+        .background(alignment: .top) { ambient }
         .refreshable { await store.pullToRefresh() }
+        .task {
+            loadRunning()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                tick += 1
+            }
+        }
+        .onChange(of: store.climateSession) { loadRunning() }
         .sheet(item: $editing) { target in
             @Bindable var settings = store.settings
             switch target {
             case .cool:
                 PresetEditorSheet(title: "Cool down", icon: "snowflake", tint: Theme.cool,
-                                  preset: $settings.summer) { run($0) }
+                                  preset: $settings.summer) { run($0, mode: .cooling) }
             case .warm:
                 PresetEditorSheet(title: "Warm up", icon: "flame.fill", tint: Theme.warm,
-                                  preset: $settings.winter) { run($0) }
+                                  preset: $settings.winter) { run($0, mode: .warming) }
             }
         }
     }
@@ -35,8 +52,22 @@ struct ClimateView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Climate").font(.system(size: 34, weight: .semibold))
-                Text(isOn ? "On · \(setup.minutes) min" : "Off")
-                    .font(.system(size: 16)).foregroundStyle(isOn ? Theme.accent : Theme.secondary)
+                HStack(spacing: 6) {
+                    if let climate {
+                        Image(systemName: climate.mode.symbol)
+                            .font(.system(size: 13, weight: .semibold))
+                            .symbolEffect(.pulse, options: .repeating)
+                        Text(climate.title)
+                        if let detail = climate.detail(at: now) {
+                            Text("· \(detail)").foregroundStyle(Theme.secondary)
+                        }
+                    } else {
+                        Text("Off").foregroundStyle(Theme.secondary)
+                    }
+                }
+                .font(.system(size: 16)).foregroundStyle(tint)
+                .contentTransition(.opacity)
+                .animation(.snappy, value: climate)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 8)
@@ -61,10 +92,12 @@ struct ClimateView: View {
             Spacer()
 
             HStack(spacing: 10) {
-                PresetChip(title: "Cool down", preset: store.settings.summer, icon: "snowflake", tint: Theme.cool)
-                    .holdToEdit(onTap: { run(store.settings.summer) }, onHold: { editing = .cool })
-                PresetChip(title: "Warm up", preset: store.settings.winter, icon: "flame.fill", tint: Theme.warm)
-                    .holdToEdit(onTap: { run(store.settings.winter) }, onHold: { editing = .warm })
+                PresetChip(title: "Cool down", preset: store.settings.summer, icon: "snowflake", tint: Theme.cool,
+                           running: climate?.mode == .cooling, busy: chipBusy(.cooling))
+                    .holdToEdit(onTap: { run(store.settings.summer, mode: .cooling) }, onHold: { editing = .cool })
+                PresetChip(title: "Warm up", preset: store.settings.winter, icon: "flame.fill", tint: Theme.warm,
+                           running: climate?.mode == .warming, busy: chipBusy(.warming))
+                    .holdToEdit(onTap: { run(store.settings.winter, mode: .warming) }, onHold: { editing = .warm })
             }
             Text("Tap to start · hold to edit")
                 .font(.system(size: 11)).foregroundStyle(Color(white: 0.35))
@@ -89,9 +122,33 @@ struct ClimateView: View {
     }
 
     /// Load a preset into the controls and start climate with it.
-    private func run(_ preset: ClimatePreset) {
+    private func run(_ preset: ClimatePreset, mode: ClimateMode? = nil) {
         withAnimation(.snappy) { setup = preset }
-        Task { await store.startClimate(preset) }
+        Task { await store.startClimate(preset, mode: mode) }
+    }
+
+    /// While a run from this phone is going, the controls show what it's running with.
+    private func loadRunning() {
+        guard let running = climate?.session?.preset, running != setup else { return }
+        withAnimation(.snappy) { setup = running }
+    }
+
+    /// A soft orange or blue light from the top of the screen while climate runs.
+    private var ambient: some View {
+        ZStack {
+            if let climate {
+                PhaseAnimator([false, true]) { up in
+                    Ellipse()
+                        .fill(climate.mode.tint.opacity(up ? 0.22 : 0.12))
+                        .frame(width: 520, height: 380)
+                        .blur(radius: 90)
+                        .offset(y: -190)
+                } animation: { _ in .easeInOut(duration: 2.6) }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.8), value: climate?.mode)
+        .allowsHitTesting(false)
     }
 
     private var temperature: some View {
@@ -100,6 +157,8 @@ struct ClimateView: View {
             Spacer()
             Text("\(Int(setup.temperatureF))°")
                 .font(.system(size: 80, weight: .thin))
+                .foregroundStyle(isOn && climate?.targetF == Int(setup.temperatureF) ? tint : .white)
+                .animation(.easeInOut(duration: 0.6), value: tint)
                 .monospacedDigit()
                 .contentTransition(.numericText(value: setup.temperatureF))
                 .animation(.snappy, value: setup.temperatureF)
@@ -122,19 +181,28 @@ struct ClimateView: View {
 
     private var powerButton: some View {
         Button {
-            Task { isOn ? await store.stopClimate() : await store.startClimate(setup) }
+            Task {
+                if isOn { await store.stopClimate(); return }
+                powerStarting = true
+                await store.startClimate(setup)
+                powerStarting = false
+            }
         } label: {
             ZStack {
-                Circle().stroke(isOn ? Theme.accent : Color(white: 0.25), lineWidth: 2)
-                Circle().fill(isOn ? Theme.cardHighlight : Theme.card).padding(6)
+                Circle().stroke(isOn ? tint.opacity(0.35) : Color(white: 0.25), lineWidth: 2)
+                if isOn { SpinningArc(tint: tint).transition(.opacity) }
+                Circle().fill(isOn ? tint.opacity(0.14) : Theme.card).padding(6)
                 if busy {
-                    ProgressView().tint(Theme.accent)
+                    ProgressView().tint(tint)
                 } else {
                     Image(systemName: "power").font(.system(size: 28, weight: .medium))
-                        .foregroundStyle(isOn ? Theme.accent : .white)
+                        .foregroundStyle(isOn ? tint : .white)
                 }
             }
             .frame(width: 80, height: 80)
+            .shadow(color: isOn ? tint.opacity(0.35) : .clear, radius: 18)
+            .animation(.easeInOut(duration: 0.6), value: tint)
+            .animation(.easeInOut(duration: 0.6), value: isOn)
         }
         .buttonStyle(PressScale())
         .disabled(busy)
@@ -236,17 +304,44 @@ struct PresetChip: View {
     let preset: ClimatePreset
     let icon: String
     let tint: Color
+    var running = false
+    var busy = false
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 14)).foregroundStyle(tint)
+            Group {
+                if busy { ProgressView().controlSize(.small).tint(tint) } else {
+                    Image(systemName: icon).font(.system(size: 14)).foregroundStyle(tint)
+                        .symbolEffect(.pulse, options: .repeating, isActive: running)
+                }
+            }
+            .frame(width: 18)
             Text(title).font(.system(size: 14, weight: .medium))
-            Text("\(Int(preset.temperatureF))°").font(.system(size: 14)).foregroundStyle(Theme.secondary)
+            Text("\(Int(preset.temperatureF))°").font(.system(size: 14))
+                .foregroundStyle(running ? tint : Theme.secondary)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 13)
-        .background(Theme.card, in: Capsule())
-        .overlay(Capsule().stroke(Theme.hairline))
+        .background(running ? tint.opacity(0.14) : Theme.card, in: Capsule())
+        .overlay(Capsule().stroke(running ? tint.opacity(0.45) : Theme.hairline))
+        .animation(.snappy, value: running)
+    }
+}
+
+/// A bright arc that circles the power button while climate runs.
+struct SpinningArc: View {
+    let tint: Color
+    @State private var spin = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0, to: 0.3)
+            .stroke(AngularGradient(colors: [tint.opacity(0), tint], center: .center,
+                                    startAngle: .degrees(0), endAngle: .degrees(108)),
+                    style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .rotationEffect(.degrees(spin ? 360 : 0))
+            .animation(.linear(duration: 2.4).repeatForever(autoreverses: false), value: spin)
+            .onAppear { spin = true }
     }
 }

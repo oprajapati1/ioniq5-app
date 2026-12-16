@@ -6,6 +6,10 @@ struct CarView: View {
     @State private var showSettings = false
     @State private var showStatusInfo = false
     @State private var editingPreset: ClimateView.EditTarget?
+    @State private var tick = 0   // bumps every 20 s so times stay current
+    private var now: Date { _ = tick; return .now }
+
+    private var climate: ClimateState? { store.climate(at: now) }
 
     private var status: VehicleStatus? { store.status }
     private var ev: VehicleStatus.EVStatus? { status?.evStatus }
@@ -26,7 +30,9 @@ struct CarView: View {
                 }
                 odometerRow.padding(.top, store.settings.homeLayout == .underTitle ? 30 : 26)
                 Spacer(minLength: 12)
-                CarImage(openParts: OpenPart.list(status)).padding(.horizontal, 34)
+                ClimateChip(state: climate, now: now)
+                CarImage(openParts: OpenPart.list(status), climate: climate?.mode)
+                    .padding(.horizontal, 34)
                 HealthStrip(status: status) { showStatusInfo = true }.padding(.top, 18)
                     .opacity(status == nil ? 0 : 1)
                 Spacer(minLength: 12)
@@ -39,6 +45,12 @@ struct CarView: View {
             .containerRelativeFrame(.vertical, alignment: .top)
         }
         .scrollIndicators(.hidden)
+        .task {   // keeps "8 min left" and the end of a run current
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(20))
+                tick += 1
+            }
+        }
         // Pull down: wakes the car at most once per 15 min (same limit as the ⓘ button),
         // otherwise just re-reads Hyundai's saved status.
         .refreshable { await store.pullToRefresh() }
@@ -47,10 +59,10 @@ struct CarView: View {
             @Bindable var settings = store.settings
             if target == .cool {
                 PresetEditorSheet(title: "Cool down", icon: "snowflake", tint: Theme.cool,
-                                  preset: $settings.summer) { p in Task { await store.startClimate(p) } }
+                                  preset: $settings.summer) { p in Task { await store.startClimate(p, mode: .cooling) } }
             } else {
                 PresetEditorSheet(title: "Warm up", icon: "flame.fill", tint: Theme.warm,
-                                  preset: $settings.winter) { p in Task { await store.startClimate(p) } }
+                                  preset: $settings.winter) { p in Task { await store.startClimate(p, mode: .warming) } }
             }
         }
         .sheet(isPresented: $showStatusInfo) { StatusInfoSheet().presentationDetents([.height((TwelveVolt.history.count >= 2 ? 540 : 450) + (TwelveVolt.isLow(store.status) ? 50 : 0))]) }
@@ -155,13 +167,14 @@ struct CarView: View {
 
     // fan · odometer · bolt, like the screenshot
     private var odometerRow: some View {
-        let climateOn = status?.climateStatus.airControlOn == true
+        let climateOn = climate != nil
         let charging = ev?.charging == true
         return HStack {
             Image(systemName: "fan.fill")
                 .font(.system(size: 19))
-                .foregroundStyle(climateOn ? Theme.accent : Color(white: 0.32))
+                .foregroundStyle(climate?.mode.tint ?? Color(white: 0.32))
                 .symbolEffect(.rotate, isActive: climateOn)
+                .animation(.easeInOut(duration: 0.6), value: climate?.mode)
             Spacer()
             VStack(spacing: 3) {
                 Text(odometerText).font(.system(size: 17, weight: .regular)).monospacedDigit()
@@ -216,18 +229,21 @@ struct CarView: View {
                 }
             }
             GridRow {
-                presetTile(store.settings.summer, title: "Cool down", icon: "snowflake", tint: Theme.cool)
-                presetTile(store.settings.winter, title: "Warm up", icon: "flame.fill", tint: Theme.warm)
+                presetTile(store.settings.summer, mode: .cooling, title: "Cool down")
+                presetTile(store.settings.winter, mode: .warming, title: "Warm up")
             }
         }
     }
 
-    private func presetTile(_ preset: ClimatePreset, title: String, icon: String, tint: Color) -> some View {
-        let target: ClimateView.EditTarget = preset == store.settings.summer ? .cool : .warm
-        return ActionTileLabel(icon: icon, title: title,
-                               subtitle: "\(Int(preset.temperatureF))° · \(preset.minutes) min",
-                               tint: tint, busy: store.pending == .climateStart)
-            .holdToEdit(onTap: { Task { await store.startClimate(preset) } },
+    private func presetTile(_ preset: ClimatePreset, mode: ClimateMode, title: String) -> some View {
+        let target: ClimateView.EditTarget = mode == .cooling ? .cool : .warm
+        let running = climate?.mode == mode
+        let left = running ? climate?.detail(at: now)?.components(separatedBy: " · ").first : nil
+        return ActionTileLabel(icon: mode.symbol, title: title,
+                               subtitle: running ? "On · \(left ?? "\(climate?.targetF ?? Int(preset.temperatureF))°")"
+                                                 : "\(Int(preset.temperatureF))° · \(preset.minutes) min",
+                               tint: mode.tint, active: running, busy: store.startingClimate == mode)
+            .holdToEdit(onTap: { Task { await store.startClimate(preset, mode: mode) } },
                         onHold: { editingPreset = target })
     }
 }
@@ -315,8 +331,11 @@ struct StatusLine: View {
                 Text("Last status").foregroundStyle(.white)
                 if let time = store.statusDate { Text(Self.label(time)).foregroundStyle(Theme.secondary) }
             }
-            Text("· Climate \(status?.climateStatus.airControlOn == true ? "on" : "off")")
-                .foregroundStyle(Theme.secondary)
+            if let climate = store.climate() {
+                Text("· \(climate.title)").foregroundStyle(climate.mode.tint)
+            } else {
+                Text("· Climate off").foregroundStyle(Theme.secondary)
+            }
             if !centered { Spacer() }
             Button { showInfo = true } label: { Image(systemName: "info.circle") }
                 .foregroundStyle(Theme.secondary)
@@ -377,6 +396,8 @@ struct StatusInfoSheet: View {
 /// Uses the "IONIQ5" image asset when present, otherwise an SF Symbol stand-in.
 struct CarImage: View {
     var openParts: [OpenPart] = []
+    /// Running climate: an orange or blue glow breathes around the car.
+    var climate: ClimateMode? = nil
 
     private var car: Image {
         UIImage(named: "IONIQ5") != nil ? Image("IONIQ5") : Image(systemName: "car.side.fill")
@@ -388,6 +409,8 @@ struct CarImage: View {
             .modifier(StudioGrade())
             .overlay { OpenPartMarkers(parts: openParts) }
             .background(alignment: .bottom) { floor }
+            .background { if let climate { ClimateAura(mode: climate).transition(.opacity) } }
+            .animation(.easeInOut(duration: 0.8), value: climate)
             .frame(maxWidth: .infinity, maxHeight: 200)
     }
 
@@ -455,5 +478,61 @@ struct LockButton: View {
         .buttonStyle(PressScale())
         .sensoryFeedback(.impact(weight: .medium), trigger: locked)
         .animation(.snappy, value: locked)
+    }
+}
+
+/// A soft glow that breathes around the car while climate runs: orange when
+/// warming, blue when cooling, teal when holding.
+struct ClimateAura: View {
+    let mode: ClimateMode
+
+    var body: some View {
+        PhaseAnimator([false, true]) { up in
+            ZStack {
+                Ellipse()                                   // wide halo through the cabin
+                    .fill(mode.tint.opacity(up ? 0.30 : 0.16))
+                    .scaleEffect(x: up ? 1.08 : 0.96, y: up ? 1.0 : 0.88)
+                    .blur(radius: 36)
+                Ellipse()                                   // brighter core at the windows
+                    .fill(mode.tint.opacity(up ? 0.30 : 0.14))
+                    .frame(width: 160, height: 46)
+                    .offset(y: -8)
+                    .blur(radius: 22)
+            }
+        } animation: { _ in .easeInOut(duration: 2.2) }
+        .padding(.horizontal, -24)
+        .allowsHitTesting(false)
+    }
+}
+
+/// "🔥 Warming to 74° · 8 min left · Seats", above the car while climate runs.
+struct ClimateChip: View {
+    let state: ClimateState?
+    var now: Date = .now
+
+    var body: some View {
+        ZStack {
+            if let state {
+                HStack(spacing: 6) {
+                    Image(systemName: state.mode.symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(state.mode.tint)
+                        .symbolEffect(.pulse, options: .repeating)
+                    Text(state.title).foregroundStyle(.white)
+                    if let detail = state.detail(at: now) {
+                        Text("· \(detail)").foregroundStyle(Theme.secondary)
+                    }
+                }
+                .font(.system(size: 12.5, weight: .medium))
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(state.mode.tint.opacity(0.12), in: Capsule())
+                .overlay(Capsule().stroke(state.mode.tint.opacity(0.3), lineWidth: 1))
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.snappy, value: state)
     }
 }
