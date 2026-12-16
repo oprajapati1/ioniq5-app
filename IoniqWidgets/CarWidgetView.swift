@@ -18,8 +18,10 @@ struct CarWidgetView: View {
 
     var body: some View {
         switch family {
-        case .systemSmall: small
-        case .systemMedium: medium
+        // Margins are ours (see contentMarginsDisabled): a little tighter at the
+        // bottom of the medium widget so its buttons sit lower.
+        case .systemSmall: small.padding(16)
+        case .systemMedium: medium.padding(EdgeInsets(top: 15, leading: 16, bottom: 11, trailing: 14))
         case .accessoryCircular: circular
         case .accessoryRectangular: rectangular
         default: inline
@@ -87,11 +89,11 @@ struct CarWidgetView: View {
             .frame(width: 108, alignment: .leading)
             VStack(spacing: 0) {
                 // Car and bar sit up top; the free space goes between the bar and the buttons.
-                carImage.frame(height: 54)
+                carImage.frame(height: 70)
                 LevelBar(value: Double(car.percent) / 100,
                          limit: car.limit.map { Double($0) / 100 }, height: 3)
-                    .padding(.top, 6)
-                Spacer(minLength: 12)
+                    .padding(.top, 9)
+                Spacer(minLength: 10)
                 // Sits on the bottom edge, in line with the status text on the left.
                 controls(small: false)
             }
@@ -191,14 +193,17 @@ struct WidgetControl: View {
     }
 
     private var label: some View {
-        HStack(spacing: 4) {
+        // Lock/Unlock takes the width its word needs; the other pills share the rest.
+        let hug = showTitle && (button.kind == .openCar || button.kind == .run(.lock))
+        return HStack(spacing: 4) {
             Image(systemName: button.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(tint)
             if showTitle {
                 Text(button.title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
                     .lineLimit(1).fixedSize()
             }
         }
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, hug ? 12 : 4)
+        .frame(maxWidth: hug ? nil : .infinity)
         .frame(height: Self.height)
         .background(Capsule().fill(.white.opacity(0.08)))
         .overlay(Capsule().strokeBorder(.white.opacity(0.06)))

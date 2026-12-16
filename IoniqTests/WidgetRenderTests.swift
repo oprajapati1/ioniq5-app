@@ -29,7 +29,6 @@ struct WidgetRenderTests {
         for (name, car, command) in Self.states {
             for (family, size) in [(WidgetFamily.systemSmall, Self.small), (.systemMedium, Self.medium)] {
                 let view = CarWidgetView(car: car, command: command, familyOverride: family)
-                    .padding(16)
                     .frame(width: size.width, height: size.height)
                     .background(LinearGradient(colors: [Color(red: 0.06, green: 0.075, blue: 0.11), Theme.background],
                                                startPoint: .top, endPoint: .bottom))

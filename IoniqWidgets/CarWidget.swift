@@ -49,6 +49,7 @@ struct CarWidget: Widget {
         }
         .configurationDisplayName("IONIQ 5")
         .description("Battery, range and lock state, with Lock and climate buttons.")
+        .contentMarginsDisabled()
         .supportedFamilies([.systemSmall, .systemMedium,
                             .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
