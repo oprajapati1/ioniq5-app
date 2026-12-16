@@ -86,11 +86,13 @@ struct CarWidgetView: View {
             }
             .frame(width: 108, alignment: .leading)
             VStack(spacing: 0) {
-                carImage.frame(maxHeight: .infinity).padding(.horizontal, 14)
+                // Car and bar sit up top; the free space goes between the bar and the buttons.
+                carImage.frame(height: 54)
                 LevelBar(value: Double(car.percent) / 100,
                          limit: car.limit.map { Double($0) / 100 }, height: 3)
                     .padding(.top, 6)
-                    .padding(.bottom, 12)
+                Spacer(minLength: 12)
+                // Sits on the bottom edge, in line with the status text on the left.
                 controls(small: false)
             }
         }
@@ -165,7 +167,7 @@ struct CarWidgetView: View {
 
 /// A pill-shaped widget button in the app's style.
 struct WidgetControl: View {
-    static let height: CGFloat = 30
+    static let height: CGFloat = 32
     let button: WidgetButton
     var showTitle = true
 
@@ -190,9 +192,9 @@ struct WidgetControl: View {
 
     private var label: some View {
         HStack(spacing: 4) {
-            Image(systemName: button.symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(tint)
+            Image(systemName: button.symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(tint)
             if showTitle {
-                Text(button.title).font(.system(size: 11, weight: .medium)).foregroundStyle(.white)
+                Text(button.title).font(.system(size: 12, weight: .medium)).foregroundStyle(.white)
                     .lineLimit(1).fixedSize()
             }
         }
