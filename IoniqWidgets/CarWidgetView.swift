@@ -75,7 +75,7 @@ struct CarWidgetView: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(car.locked || car.charging ? Theme.accent : Theme.warm)
                     if car.charging, let done = car.chargeDone, done > .now {
-                        Text("Charging · \(done.formatted(date: .omitted, time: .shortened))")
+                        Text("Done \(done.formatted(date: .omitted, time: .shortened))")
                     } else {
                         Text(statusText)
                     }
@@ -85,10 +85,12 @@ struct CarWidgetView: View {
                 .lineLimit(1)
             }
             .frame(width: 108, alignment: .leading)
-            VStack(spacing: 8) {
-                carImage.frame(maxHeight: .infinity)
+            VStack(spacing: 0) {
+                carImage.frame(maxHeight: .infinity).padding(.horizontal, 14)
                 LevelBar(value: Double(car.percent) / 100,
                          limit: car.limit.map { Double($0) / 100 }, height: 3)
+                    .padding(.top, 6)
+                    .padding(.bottom, 12)
                 controls(small: false)
             }
         }
