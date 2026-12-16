@@ -21,7 +21,7 @@ LABEL="com.ioniq5.renew"
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/ioniq5-renew.log"
 APP="build/Build/Products/Debug-iphoneos/Ioniq.app"
-RENEW_WITHIN_DAYS=2
+RENEW_WITHIN_DAYS=${RENEW_WITHIN_DAYS:-2}
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 if [[ -z "${DEVELOPER_DIR:-}" ]]; then
