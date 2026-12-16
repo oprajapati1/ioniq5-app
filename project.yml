@@ -1,0 +1,77 @@
+name: Ioniq
+options:
+  bundleIdPrefix: com.omprajapati
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+
+packages:
+  BetterBlueKit:
+    url: https://github.com/schmidtwmark/BetterBlueKit
+    # Tags aren't semver, so pin a commit (main, 2026-12-14 — the commit BetterBlue itself uses). Bump on purpose.
+    revision: 430102d827d19d307ded62182b8e3c484b870d43
+
+targets:
+  Ioniq:
+    type: application
+    platform: iOS
+    sources: [Ioniq, Shared]
+    dependencies:
+      - package: BetterBlueKit
+      - target: IoniqWidgets
+    entitlements:
+      path: Ioniq/Ioniq.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.omprajapati.ioniq]
+    info:
+      path: Ioniq/Info.plist
+      properties:
+        NSSupportsLiveActivities: true
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.omprajapati.ioniq.refresh]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.omprajapati.ioniq
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_CFBundleDisplayName: IONIQ 5
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Personal Team (free Apple ID): installs on your own iPhone, re-install every 7 days.
+        DEVELOPMENT_TEAM: WPCW8CK5US
+        CODE_SIGN_STYLE: Automatic
+
+  IoniqWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [IoniqWidgets, Shared]
+    entitlements:
+      path: IoniqWidgets/IoniqWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.omprajapati.ioniq]
+    info:
+      path: IoniqWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: IONIQ 5
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.omprajapati.ioniq.widgets
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        DEVELOPMENT_TEAM: WPCW8CK5US
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
