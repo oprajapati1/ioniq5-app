@@ -18,6 +18,9 @@ struct CarSnapshot: Codable, Equatable {
     var climateOn: Bool
     var statusDate: Date
     var isDemo: Bool
+    /// The climate presets' temperatures, for the widget's buttons.
+    var warmUpF: Int? = nil
+    var coolDownF: Int? = nil
 
     static let placeholder = CarSnapshot(
         model: "IONIQ 5", percent: 84, rangeMiles: 169, locked: true, charging: false, pluggedIn: false,

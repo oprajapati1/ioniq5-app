@@ -2,6 +2,8 @@
 
 # IONIQ 5
 
+[![Tests](https://github.com/oprajapati1/ioniq5-app/actions/workflows/tests.yml/badge.svg)](https://github.com/oprajapati1/ioniq5-app/actions/workflows/tests.yml)
+
 **A sleek, dark, Tesla-style iPhone app for the Hyundai IONIQ 5. It protects your 12V battery.**
 
 Lock it, warm it up, watch it charge, and see what's open, from an app that feels like it
@@ -150,16 +152,28 @@ A Spotify Wrapped-style look back at each month:
 
   <img src="docs/screenshots/island.png" width="300">
 
-- **Home Screen widgets:** small (lock state, car, %, range) and medium (big %, range,
-  charging status, car).
+- **Home Screen widgets with buttons:** Lock and your climate presets right on the widget
+  (Stop while climate runs). Unlock only opens the app. After a tap, the widget follows the
+  command: *Sending… → Waiting for car… → Locked · confirmed*.
+
+  <img src="docs/screenshots/widgets.png" width="540">
+
 - **Lock Screen widgets:** a battery ring, a % and range rectangle, and a one-line version
   above the clock.
 
-Widgets show the app's last status and never contact Hyundai.
+Widgets never hold your login: their buttons run inside the app, in the background.
 
 </td>
 </tr>
 </table>
+
+### ✅ Every command, followed through
+
+Hyundai accepting a command isn't the same as the car doing it. After you lock, start climate
+or stop charging (from the app, a widget, Siri or a notification), a banner tracks it:
+**Sending to car… → Waiting for car… → Locked · confirmed**. It only says *confirmed* once the
+car's own report shows it, and says so plainly when the car hasn't reported. Waiting only
+re-reads Hyundai's saved status, so it never wakes the car.
 
 ### 🗣️ Siri & Shortcuts
 
@@ -185,9 +199,10 @@ that drains the 12V battery, which is how cars end up dead in the driveway. So t
 | | Wakes the car? |
 |---|---|
 | Opening the app, switching tabs, widgets, Live Activity, background refresh | **Never.** It reads Hyundai's saved status. |
-| Pull to refresh / **Refresh from car** | Yes, at most **once every 15 min**, and pull to refresh skips it when the 12V is low |
+| Pull to refresh / **Refresh from car** | Yes, at most **once every 15 min**, even across app restarts. Attempts that time out count too, since they may still wake the car. Pull to refresh skips it when the 12V is low |
 | Commands (lock, climate, charge) | Yes, only when you send one |
-| Left-open reminder | **At most once per parking stop**, never when the 12V is low |
+| Left-open reminder | **At most once per parking stop**, never when the 12V is low, and not if the car already reported since |
+| Following a command | **Never.** It waits for the car's own report |
 
 **Also:**
 
@@ -248,9 +263,23 @@ project.
 5. Open **IONIQ 5** and sign in with your MyHyundai email, password and PIN. Or tap
    **Try demo mode** to look around without a car.
 
-> **Free Apple ID limit:** the app stops opening after **7 days**. Plug in and press ▶︎ again to
-> reinstall. Your login and settings stay. A paid Apple Developer account extends this to a
-> year.
+> **Free Apple ID limit:** the app stops opening after **7 days**. Reinstalling restarts the
+> clock, and your login and settings stay. A paid Apple Developer account extends this to a year.
+
+### 6. Renew automatically (optional)
+
+```bash
+./renew.sh --schedule
+```
+
+Every 4 hours your Mac checks, and when the app is within 2 days of expiring it rebuilds and
+reinstalls it, then sends you a notification. No cable needed: once, with the phone plugged in,
+open Xcode → **Window → Devices and Simulators** and tick **Connect via network**. After that
+it works over Wi-Fi as long as the Mac is awake and logged in and the phone is on the same network.
+
+- `./renew.sh`: renew right now.
+- `./renew.sh --status`: when it expires, and the last runs.
+- `./renew.sh --unschedule`: turn it off.
 
 ### 5. Make it yours
 
@@ -272,6 +301,23 @@ project.
 
 ---
 
+## Tests
+
+About 50 tests cover the rules that matter most:
+
+- the 12V and wake-up limits;
+- the PIN lockout guard;
+- the left-open reminder;
+- command tracking against a pretend car;
+- the widget buttons;
+- drive scores and the monthly recap.
+
+A test also renders the widgets to images. They run on every push (badge above), or locally:
+
+```bash
+xcodebuild test -project Ioniq.xcodeproj -scheme Ioniq -destination 'platform=iOS Simulator,name=iPhone 17'
+```
+
 ## How it's built
 
 - **SwiftUI** on iOS 18, with `@Observable` state.
@@ -288,7 +334,8 @@ project.
 ```
 Ioniq/          the app: Views/ (one file per screen), Services/ (Hyundai, sync, reminders, Siri)
 IoniqWidgets/   Home and Lock Screen widgets, charging Live Activity
-Shared/         theme, car render, and the snapshot the widgets read
+Shared/         theme, car render, the snapshot widgets read, command tracking, widget buttons
+IoniqTests/     unit tests (Swift Testing)
 ```
 
 ## Credits

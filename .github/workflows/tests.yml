@@ -1,0 +1,27 @@
+name: Tests
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate the project
+        run: xcodegen
+      - name: Pick an iPhone simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          for runtime, devices in json.load(sys.stdin)['devices'].items():
+              if 'iOS' in runtime:
+                  for d in devices:
+                      if d['name'].startswith('iPhone'):
+                          print(d['udid']); sys.exit()")
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+      - name: Build and test
+        run: |
+          xcodebuild test -project Ioniq.xcodeproj -scheme Ioniq \
+            -destination "id=$SIMULATOR" -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO

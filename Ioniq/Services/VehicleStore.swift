@@ -32,24 +32,27 @@ final class VehicleStore {
         }
     }
     private(set) var trips: [EVTripSummary] = []
-    private(set) var lastLiveRefresh: Date?
+    /// The last time anything asked the car itself for a status. Saved, so the
+    /// 15-minute limit survives closing the app.
+    private(set) var lastLiveRefresh: Date? = LiveReads.last {
+        didSet { if let lastLiveRefresh { LiveReads.record(at: lastLiveRefresh) } }
+    }
 
     // UI state
     private(set) var isLoading = false
-    /// The command currently on its way to the car, for "Sending…" states.
+    /// The command Hyundai is passing to the car right now, for "Locking…" states.
     private(set) var pending: PendingCommand?
+    /// The latest command and how far it got, for the banner above the tab bar.
+    private(set) var command: CommandProgress?
     var errorMessage: String?
     /// Hyundai rejected the saved PIN; ask for it again instead of showing an error.
     var showPinSheet = false
 
     let settings = AppSettings()
 
-    static let liveRefreshCooldown: TimeInterval = 15 * 60
     private static let demoKey = "demoMode"
 
-    enum PendingCommand: Equatable {
-        case lock, unlock, climateStart, climateStop, chargeStart, chargeStop, limits, schedule
-    }
+    typealias PendingCommand = CarCommand
 
     // MARK: Session
 
@@ -109,7 +112,9 @@ final class VehicleStore {
     func refreshCached() async {
         guard let service else { return }
         do {
-            status = try await service.status(cached: true)
+            let fresh = try await service.status(cached: true)
+            status = fresh
+            settleCommand(with: fresh)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -119,7 +124,8 @@ final class VehicleStore {
     var canRefreshFromCar: Bool { nextLiveRefreshAllowed <= .now }
 
     var nextLiveRefreshAllowed: Date {
-        (lastLiveRefresh ?? .distantPast).addingTimeInterval(Self.liveRefreshCooldown)
+        // The background left-open check also counts, so read the saved time too.
+        max(lastLiveRefresh ?? .distantPast, LiveReads.last ?? .distantPast).addingTimeInterval(LiveReads.cooldown)
     }
 
     /// When the status shown was last reported by the car.
@@ -133,12 +139,14 @@ final class VehicleStore {
     func refreshFromCar() async {
         guard let service, canRefreshFromCar else { return }
         let before = statusDate ?? .distantPast
+        // Counted before asking: even an attempt that times out may have woken the car.
         lastLiveRefresh = .now
         isLoading = true
         defer { isLoading = false; awaitingCarReport = false }
         do {
             let live = try await service.status(cached: false)
             status = live
+            settleCommand(with: live)
             if (live.syncDate ?? live.lastUpdated) > before { return }
         } catch {
             errorMessage = error.localizedDescription
@@ -150,6 +158,7 @@ final class VehicleStore {
             if let fresh = try? await service.status(cached: true),
                (fresh.syncDate ?? fresh.lastUpdated) > before {
                 status = fresh
+                settleCommand(with: fresh)
                 return
             }
         }
@@ -228,33 +237,58 @@ final class VehicleStore {
         }
     }
 
-    /// Sends a command, shows it optimistically, then re-reads the *cached*
-    /// status a little later instead of waking the car to double-check.
+    /// Sends a command and follows it until the car reports back (see `CommandRunner`).
+    /// Once Hyundai accepts it, the screen shows the expected result while the
+    /// banner says "Waiting for car…"; the car's own report then confirms it.
     private func run(_ command: VehicleCommand, _ kind: PendingCommand,
                      optimistic: (inout VehicleStatus) -> Void) async {
         guard let service, pending == nil else { return }
         pending = kind
-        defer { pending = nil }
+        defer { if pending == kind { pending = nil } }
         do {
-            try await service.send(command)
-            if var updated = status {
-                optimistic(&updated)
-                updated.lastUpdated = .now
-                status = updated
-            }
-            Task {
-                try? await Task.sleep(for: .seconds(isDemo ? 1 : 20))
-                // Only replace our optimistic state if Hyundai's snapshot is actually newer.
-                if let fresh = try? await service.status(cached: true),
-                   (fresh.syncDate ?? fresh.lastUpdated) >= (status?.lastUpdated ?? .distantPast) {
-                    status = fresh
-                }
-            }
+            try await CommandRunner.run(command, as: kind, service: service, isDemo: isDemo,
+                onProgress: { progress in
+                    show(progress)
+                    if progress.phase == .waiting || progress.phase == .accepted {
+                        pending = nil
+                        if var updated = status { optimistic(&updated); status = updated }
+                    }
+                },
+                onStatus: { fresh in status = fresh })
         } catch is PinError {
             showPinSheet = true
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: Command banner
+
+    private func show(_ progress: CommandProgress) {
+        command = progress
+        guard !progress.inFlight else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if command?.id == progress.id && command?.inFlight == false { command = nil }
+        }
+    }
+
+    /// A widget, Siri or a closed app may have left a command waiting; a fresh
+    /// status from Hyundai can settle it.
+    private func settleCommand(with fresh: VehicleStatus) {
+        guard let settled = CommandRunner.resolve(with: fresh, isDemo: isDemo) else { return }
+        // Only surface it here if it's ours or still news.
+        if settled.inFlight || settled.id == command?.id || settled.updatedAt > .now.addingTimeInterval(-10) {
+            show(settled)
+        }
+    }
+
+    /// Coming back to the app: pick up a command sent from a widget or Siri.
+    func syncCommandFromWidgets() {
+        guard let shared = CommandLog.load(), shared.id != command?.id,
+              shared.isVisible(at: .now), shared.updatedAt > .now.addingTimeInterval(-60) || shared.inFlight
+        else { return }
+        show(shared)
     }
 
     // MARK: PIN

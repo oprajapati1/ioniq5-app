@@ -33,10 +33,18 @@ struct RootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaPadding(.bottom, 96)
 
+            if let command = store.command {
+                CommandBanner(progress: command)
+                    .padding(.bottom, 92)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .id(command.id)
+            }
+
             TabBar(selection: $tab)
                 .padding(.horizontal, 20)
                 .padding(.bottom, 4)
         }
+        .animation(.snappy(duration: 0.3), value: store.command)
         .alert("Something went wrong", isPresented: Binding(
             get: { store.errorMessage != nil },
             set: { if !$0 { store.errorMessage = nil } }
@@ -89,5 +97,50 @@ struct TabBar: View {
         .padding(6)
         .background(Color(red: 0.13, green: 0.15, blue: 0.18), in: Capsule())
         .overlay(Capsule().stroke(Theme.hairline))
+    }
+}
+
+/// "Sending to car…" → "Waiting for car…" → "Locked · confirmed", floating above the tab bar.
+struct CommandBanner: View {
+    let progress: CommandProgress
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            HStack(spacing: 8) {
+                icon(at: context.date)
+                Text(progress.title(at: context.date))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .contentTransition(.opacity)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Capsule().fill(Theme.card))
+            .overlay(Capsule().strokeBorder(Theme.hairline))
+            .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
+            .animation(.snappy, value: progress.phase)
+        }
+    }
+
+    @ViewBuilder private func icon(at now: Date) -> some View {
+        Group {
+            if progress.isLost(at: now) {
+                Image(systemName: "clock").foregroundStyle(Theme.warm)
+            } else {
+                switch progress.phase {
+                case .sending, .waiting:
+                    Image(systemName: progress.command.symbol).foregroundStyle(Theme.accent)
+                        .symbolEffect(.pulse, isActive: true)
+                case .confirmed, .accepted:
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+                case .unconfirmed:
+                    Image(systemName: "clock").foregroundStyle(Theme.warm)
+                case .failed:
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.warm)
+                }
+            }
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .contentTransition(.symbolEffect(.replace))
     }
 }

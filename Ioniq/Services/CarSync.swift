@@ -11,22 +11,11 @@ import BetterBlueKit
 @MainActor
 enum CarSync {
     static func publish(_ status: VehicleStatus?, model: String?, isDemo: Bool, reminderMinutes: Int) {
-        guard let status, let ev = status.evStatus else { return }
-        let seconds = Double(ev.chargeTime.components.seconds)
-        let snapshot = CarSnapshot(
-            model: model ?? "IONIQ 5",
-            percent: Int(ev.evRange.percentage),
-            rangeMiles: Int(ev.evRange.range.units.convert(ev.evRange.range.length, to: .miles)),
-            locked: status.lockStatus != .unlocked,
-            charging: ev.charging,
-            pluggedIn: ev.pluggedIn,
-            chargeKW: ev.chargeSpeed,
-            chargeDone: ev.charging && seconds > 0 ? (status.syncDate ?? status.lastUpdated).addingTimeInterval(seconds) : nil,
-            limit: (ev.currentTargetSOC ?? ev.targetSocAC).map { Int($0) },
-            climateOn: status.climateStatus.airControlOn,
-            statusDate: status.syncDate ?? status.lastUpdated,
-            isDemo: isDemo
-        )
+        guard let status, status.evStatus != nil else { return }
+        var snapshot = CarSnapshot(status: status, model: model, isDemo: isDemo)
+        let settings = AppSettings()
+        snapshot.warmUpF = Int(settings.winter.temperatureF)
+        snapshot.coolDownF = Int(settings.summer.temperatureF)
         if SharedStore.load() != snapshot {
             SharedStore.save(snapshot)
             WidgetCenter.shared.reloadAllTimelines()
@@ -41,6 +30,29 @@ enum CarSync {
         WidgetCenter.shared.reloadAllTimelines()
         ChargingActivity.endAll()
         UnlockReminder.cancel()
+    }
+}
+
+extension CarSnapshot {
+    init(status: VehicleStatus, model: String?, isDemo: Bool) {
+        let ev = status.evStatus
+        let seconds = Double(ev?.chargeTime.components.seconds ?? 0)
+        let date = status.syncDate ?? status.lastUpdated
+        let charging = ev?.charging ?? false
+        self.init(
+            model: model ?? "IONIQ 5",
+            percent: Int(ev?.evRange.percentage ?? 0),
+            rangeMiles: ev.map { Int($0.evRange.range.units.convert($0.evRange.range.length, to: .miles)) } ?? 0,
+            locked: status.lockStatus != .unlocked,
+            charging: charging,
+            pluggedIn: ev?.pluggedIn ?? false,
+            chargeKW: ev?.chargeSpeed ?? 0,
+            chargeDone: charging && seconds > 0 ? date.addingTimeInterval(seconds) : nil,
+            limit: (ev?.currentTargetSOC ?? ev?.targetSocAC).map { Int($0) },
+            climateOn: status.climateStatus.airControlOn,
+            statusDate: date,
+            isDemo: isDemo
+        )
     }
 }
 
@@ -108,6 +120,7 @@ enum BackgroundRefresh {
         guard let status = try? await service.status(cached: true) else { schedule(); return }
         let settings = AppSettings()
         publish(status, settings: settings, service: service)
+        CommandRunner.resolve(with: status, isDemo: service is DemoVehicleService)
         // The one place the app may wake the car on its own: once per parking stop,
         // to confirm a left-open car before alerting. Skipped when the 12V is low.
         if let fresh = await UnlockReminder.verifyIfDue(service: service, status: status,

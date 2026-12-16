@@ -57,6 +57,25 @@ enum TwelveVolt {
     }
 }
 
+// MARK: - Waking the car
+
+/// Every request that wakes the car (Refresh from car, the left-open check) is
+/// logged here, attempts included: one that times out may still have woken it.
+/// Nothing wakes the car again within 15 minutes, even across app launches.
+enum LiveReads {
+    static let cooldown: TimeInterval = 15 * 60
+    private static let key = "liveRead.last"
+
+    static var last: Date? { UserDefaults.standard.object(forKey: key) as? Date }
+
+    static func record(at date: Date) { UserDefaults.standard.set(date, forKey: key) }
+
+    static func allowed(at now: Date = .now) -> Bool {
+        guard let last else { return true }
+        return now.timeIntervalSince(last) >= cooldown
+    }
+}
+
 // MARK: - Left-open reminder
 
 /// "IONIQ 5 is unlocked." / "…has the trunk open."
@@ -112,13 +131,19 @@ enum UnlockReminder {
         guard minutes > 0, !alerted, !problems(status).isEmpty,
               let due, due <= .now,
               UserDefaults.standard.double(forKey: checkedKey) != date.timeIntervalSince1970,
-              !TwelveVolt.isLow(status) else { return nil }
+              !TwelveVolt.isLow(status), LiveReads.allowed() else { return nil }
         // Mark first, so a failed or ignored wake is never repeated for this stop.
         UserDefaults.standard.set(date.timeIntervalSince1970, forKey: checkedKey)
 
         func newer(_ s: VehicleStatus) -> Bool { (s.syncDate ?? s.lastUpdated) > date }
         var fresh: VehicleStatus?
-        if let live = try? await service.status(cached: false), newer(live) { fresh = live }
+        // The car may have reported since (you drove, or locked it from the app): no wake needed.
+        if let saved = try? await service.status(cached: true), newer(saved) {
+            fresh = saved
+        } else {
+            LiveReads.record(at: .now)
+            if let live = try? await service.status(cached: false), newer(live) { fresh = live }
+        }
         if fresh == nil {
             for delay in [6, 10] {
                 try? await Task.sleep(for: .seconds(delay))

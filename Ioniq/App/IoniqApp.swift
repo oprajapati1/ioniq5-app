@@ -11,7 +11,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         if response.actionIdentifier == UnlockReminder.lockAction {
-            try? await CarActions.send(.lock)
+            try? await CarActions.send(.lock, as: .lock, watchFor: 25)
         }
     }
 
@@ -52,7 +52,10 @@ struct IoniqApp: App {
             }
             .onChange(of: scenePhase) { _, phase in
                 // Coming back to the app re-reads Hyundai's *cached* status. Never wakes the car.
-                if phase == .active { Task { await store.refreshCached() } }
+                if phase == .active {
+                    store.syncCommandFromWidgets()
+                    Task { await store.refreshCached() }
+                }
                 if phase == .background { BackgroundRefresh.schedule() }
             }
         }

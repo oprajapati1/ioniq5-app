@@ -15,9 +15,12 @@ enum CarActions {
         }
     }
 
-    static func send(_ command: VehicleCommand) async throws {
+    /// Sends and tracks the command, so the widget and app show "Waiting for car…".
+    /// Siri answers right away (watchFor 0); the app settles it later.
+    static func send(_ command: VehicleCommand, as kind: CarCommand, watchFor: TimeInterval = 0) async throws {
         guard let service = makeService() else { throw CarIntentError.signedOut }
-        try await service.send(command)
+        try await CommandRunner.run(command, as: kind, service: service,
+                                    isDemo: service is DemoVehicleService, watchFor: watchFor)
     }
 
     static func climate(_ preset: ClimatePreset) -> VehicleCommand {
@@ -36,7 +39,7 @@ struct LockCarIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await CarActions.send(.lock)
+        try await CarActions.send(.lock, as: .lock)
         return .result(dialog: "Locking your car.")
     }
 }
@@ -50,7 +53,7 @@ struct UnlockCarIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         try await requestConfirmation(dialog: "Unlock your car?")
-        try await CarActions.send(.unlock)
+        try await CarActions.send(.unlock, as: .unlock)
         return .result(dialog: "Unlocking your car.")
     }
 }
@@ -62,7 +65,7 @@ struct WarmUpIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let preset = AppSettings().winter
-        try await CarActions.send(CarActions.climate(preset))
+        try await CarActions.send(CarActions.climate(preset), as: .climateStart)
         return .result(dialog: "Warming up to \(Int(preset.temperatureF))° for \(preset.minutes) minutes.")
     }
 }
@@ -74,7 +77,7 @@ struct CoolDownIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let preset = AppSettings().summer
-        try await CarActions.send(CarActions.climate(preset))
+        try await CarActions.send(CarActions.climate(preset), as: .climateStart)
         return .result(dialog: "Cooling down to \(Int(preset.temperatureF))° for \(preset.minutes) minutes.")
     }
 }
@@ -84,7 +87,7 @@ struct StopClimateIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        try await CarActions.send(.stopClimate)
+        try await CarActions.send(.stopClimate, as: .climateStop)
         return .result(dialog: "Turning climate off.")
     }
 }
@@ -127,5 +130,21 @@ struct CarShortcuts: AppShortcutsProvider {
         AppShortcut(intent: StopClimateIntent(), phrases: [
             "Turn off climate in \(.applicationName)", "Stop \(.applicationName) climate",
         ], shortTitle: "Stop climate", systemImageName: "power")
+    }
+}
+
+/// Runs a widget button's command in the app's process. iOS gives it about 30 s,
+/// so it watches for the car's report for 20 s; the app settles the rest later.
+@MainActor
+enum WidgetCommands {
+    static func perform(_ action: WidgetCarAction) async throws {
+        let settings = AppSettings()
+        let command: VehicleCommand = switch action {
+        case .lock: .lock
+        case .warmUp: CarActions.climate(settings.winter)
+        case .coolDown: CarActions.climate(settings.summer)
+        case .stopClimate: .stopClimate
+        }
+        try await CarActions.send(command, as: action.command, watchFor: 20)
     }
 }
