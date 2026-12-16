@@ -49,7 +49,7 @@ enum CarSync {
 @MainActor
 enum ChargingActivity {
     private static var requesting = false
-    private static let log = Logger(subsystem: "com.omprajapati.ioniq", category: "LiveActivity")
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "ioniq", category: "LiveActivity")
 
     static func sync(_ car: CarSnapshot) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
@@ -91,7 +91,7 @@ enum ChargingActivity {
 /// iOS decides how often — usually every 15–60 min.
 @MainActor
 enum BackgroundRefresh {
-    static let id = "com.omprajapati.ioniq.refresh"
+    static let id = (Bundle.main.bundleIdentifier ?? "ioniq") + ".refresh"
 
     /// Every ~20 min, or sooner when a left-open check is due.
     static func schedule() {

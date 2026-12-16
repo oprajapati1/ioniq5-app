@@ -26,7 +26,8 @@ struct CarSnapshot: Codable, Equatable {
 }
 
 enum SharedStore {
-    static let appGroup = "group.com.omprajapati.ioniq"
+    /// From Info.plist, set by APP_GROUP in Config.xcconfig.
+    static let appGroup = Bundle.main.object(forInfoDictionaryKey: "AppGroup") as? String ?? "group.com.example.ioniq"
     private static let key = "snapshot.v1"
     private static var defaults: UserDefaults? { UserDefaults(suiteName: appGroup) }
 

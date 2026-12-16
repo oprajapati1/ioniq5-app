@@ -55,6 +55,17 @@ struct CarHealthCard: View {
                         .font(.system(size: 13))
                         .foregroundStyle(open.isEmpty ? Theme.secondary : Theme.warm)
                 }
+                HStack {
+                    Image(systemName: "tirepressure").foregroundStyle(Theme.secondary)
+                    Text("Tire pressure").font(.system(size: 15))
+                    Spacer()
+                    let tires = OpenPart.tires(status)
+                    Text(status.tirePressureWarning == nil ? "Not reported"
+                         : tires.isEmpty ? "OK"
+                         : "Low: " + tires.map { $0.label.replacingOccurrences(of: " tire", with: "").lowercased() }.joined(separator: ", "))
+                        .font(.system(size: 13))
+                        .foregroundStyle(tires.isEmpty ? Theme.secondary : Theme.warm)
+                }
             }
         }
         .padding(16)
@@ -92,9 +103,13 @@ private extension String {
 /// (front three-quarter view: you see the hood, the driver side and the tailgate).
 struct OpenPart: Identifiable, Equatable {
     let id: String
+    /// Short callout on the car.
     let label: String
     let x: Double
     let y: Double
+    /// Full phrase for the chip under the car.
+    var chip: String { isTire ? "\(label) low" : "\(label) open" }
+    var isTire: Bool { id.hasPrefix("tire") }
 
     static func list(_ s: VehicleStatus?) -> [OpenPart] {
         guard let s else { return [] }
@@ -108,6 +123,22 @@ struct OpenPart: Identifiable, Equatable {
             if d.backRight { out.append(.init(id: "br", label: "Rear right door", x: 0.78, y: 0.31)) }
         }
         if s.trunkOpen == true { out.append(.init(id: "trunk", label: "Trunk", x: 0.93, y: 0.3)) }
+        out += tires(s)
+        return out
+    }
+
+    /// Low tire pressure lights. The driver-side wheels are in view; the passenger-side
+    /// ones get a dot just inside their twin.
+    static func tires(_ s: VehicleStatus) -> [OpenPart] {
+        guard let t = s.tirePressureWarning, t.hasWarning else { return [] }
+        if t.all || [t.frontLeft, t.frontRight, t.rearLeft, t.rearRight].allSatisfy({ $0 }) {
+            return [.init(id: "tire-all", label: "All tires", x: 0.6, y: 0.8)]
+        }
+        var out: [OpenPart] = []
+        if t.frontLeft { out.append(.init(id: "tire-fl", label: "Front left tire", x: 0.31, y: 0.74)) }
+        if t.rearLeft { out.append(.init(id: "tire-rl", label: "Rear left tire", x: 0.87, y: 0.72)) }
+        if t.frontRight { out.append(.init(id: "tire-fr", label: "Front right tire", x: 0.2, y: 0.62)) }
+        if t.rearRight { out.append(.init(id: "tire-rr", label: "Rear right tire", x: 0.74, y: 0.62)) }
         return out
     }
 }
@@ -163,8 +194,8 @@ struct HealthStrip: View {
                 chip(icon: "minus.plus.batteryblock",
                      text: volts.map { "12V  \($0)%" } ?? "12V  —",
                      warn: TwelveVolt.isLow(status))
-                chip(icon: open.isEmpty ? "car.side" : "exclamationmark.triangle.fill",
-                     text: open.isEmpty ? "All closed" : summary(open),
+                chip(icon: open.isEmpty ? "car.side" : open.allSatisfy(\.isTire) ? "exclamationmark.tirepressure" : "exclamationmark.triangle.fill",
+                     text: open.isEmpty ? "All good" : summary(open),
                      warn: !open.isEmpty)
             }
             .frame(maxWidth: .infinity)
@@ -174,7 +205,9 @@ struct HealthStrip: View {
     }
 
     private func summary(_ open: [OpenPart]) -> String {
-        if open.count == 1 { return "\(open[0].label) open" }
+        if open.count == 1 { return open[0].chip }
+        if open.allSatisfy(\.isTire) { return "Tire pressure low" }
+        if open.contains(where: \.isTire) { return "\(open.count) alerts" }
         return "\(open.count) things open"
     }
 

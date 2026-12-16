@@ -53,7 +53,7 @@ struct CarView: View {
                                   preset: $settings.winter) { p in Task { await store.startClimate(p) } }
             }
         }
-        .sheet(isPresented: $showStatusInfo) { StatusInfoSheet().presentationDetents([.height((TwelveVolt.history.count >= 2 ? 500 : 410) + (TwelveVolt.isLow(store.status) ? 50 : 0))]) }
+        .sheet(isPresented: $showStatusInfo) { StatusInfoSheet().presentationDetents([.height((TwelveVolt.history.count >= 2 ? 540 : 450) + (TwelveVolt.isLow(store.status) ? 50 : 0))]) }
     }
 
     // "P45        IONIQ 5        ⚙︎"

@@ -12,7 +12,7 @@ struct EnergyTrends: View {
             RecapBanner()
             if weeks.contains(where: { $0.kwh > 0 }) {
                 EfficiencyChart(weeks: weeks)
-                MonthlyEnergy(weeks: weeks, price: store.settings.pricePerKWh)
+                MonthlyEnergy(weeks: weeks, trips: store.trips, price: store.settings.pricePerKWh)
             }
             if !store.trips.isEmpty { TripRecords(trips: store.trips) }
         }
@@ -96,14 +96,16 @@ private struct EfficiencyChart: View {
 /// kWh and estimated cost, this month vs. last.
 private struct MonthlyEnergy: View {
     let weeks: [WeekBucket]
+    let trips: [EVTripSummary]
     let price: Double
 
     var body: some View {
         let cal = Calendar.current
-        let thisMonth = weeks.filter { cal.isDate($0.start, equalTo: .now, toGranularity: .month) }
         let rest = weeks.filter { !cal.isDate($0.start, equalTo: .now, toGranularity: .month) }
-        let kwh = thisMonth.reduce(0) { $0 + $1.kwh }
-        let miles = thisMonth.reduce(0) { $0 + $1.miles }
+        // Count this month's trips themselves, so it matches the recap (weeks straddle months).
+        let month = MonthRecap.make(month: .now, all: trips, price: price)
+        let kwh = month.kwh
+        let miles = month.miles
         let regen = weeks.reduce(0) { $0 + $1.regenKwh }
         let restWeeks = max(rest.filter { $0.kwh > 0 }.count, 1)
         let typicalWeek = rest.reduce(0) { $0 + $1.kwh } / Double(restWeeks)

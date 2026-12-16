@@ -1,0 +1,12 @@
+// Build settings everyone shares. Don't put your own values here:
+// run ./setup.sh, or copy Local.example.xcconfig to Local.xcconfig and fill it in.
+
+// A reverse-DNS prefix you own, e.g. com.yourname. The app becomes <prefix>.ioniq.
+BUNDLE_PREFIX = com.example
+// Your Apple team ID (a free Apple ID works). Leave empty to pick a team in Xcode.
+DEVELOPMENT_TEAM =
+
+APP_GROUP = group.$(BUNDLE_PREFIX).ioniq
+CODE_SIGN_STYLE = Automatic
+
+#include? "Local.xcconfig"

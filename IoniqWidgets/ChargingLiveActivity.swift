@@ -22,7 +22,7 @@ struct ChargingLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 1) {
-                        TimeLeft(doneAt: s.doneAt).font(.system(size: 17, weight: .medium))
+                        TimeLeft(doneAt: s.doneAt, ticking: true).font(.system(size: 17, weight: .medium))
                         Text("left").font(.system(size: 11)).foregroundStyle(Theme.secondary)
                     }
                     .padding(.trailing, 6)
@@ -52,7 +52,7 @@ struct ChargingLiveActivity: Widget {
                     Text("\(s.percent)%").font(.system(size: 14, weight: .medium))
                 }
             } compactTrailing: {
-                TimeLeft(doneAt: s.doneAt).font(.system(size: 14, weight: .medium))
+                TimeLeft(doneAt: s.doneAt, ticking: true).font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.accent)
                     .frame(width: 44, alignment: .trailing)
             } minimal: {
@@ -114,9 +114,16 @@ private struct LockScreenCharging: View {
 /// "48:12" counting down to the finish time, or "—".
 private struct TimeLeft: View {
     let doneAt: Date?
+    /// Dynamic Island: a compact ticking "34:12". Lock Screen: "34 minutes", which
+    /// never turns into "34:--" when the screen dims.
+    var ticking = false
     var body: some View {
-        if let doneAt, doneAt > .now {
+        if let doneAt, doneAt > .now, ticking {
             Text(timerInterval: Date.now...doneAt, countsDown: true, showsHours: true)
+                .monospacedDigit()
+        } else if let doneAt, doneAt > .now {
+            // "1 hr 12 min" / "34 min": minute precision, so the Lock Screen never shows "34:--".
+            Text(.currentDate, format: .offset(to: doneAt, allowedFields: [.hour, .minute], maxFieldCount: 2, sign: .never))
                 .monospacedDigit()
         } else {
             Text("—")

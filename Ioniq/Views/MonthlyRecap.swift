@@ -177,6 +177,7 @@ struct RecapView: View {
                     Image(systemName: "chevron.left")
                 }
                 .disabled(i.map { $0 + 1 >= months.count } ?? true)
+                .opacity((i.map { $0 + 1 >= months.count } ?? true) ? 0.25 : 1)
                 Spacer()
                 Button { dismiss() } label: {
                     Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
@@ -188,6 +189,7 @@ struct RecapView: View {
                     Image(systemName: "chevron.right")
                 }
                 .disabled((i ?? 0) == 0)
+                .opacity((i ?? 0) == 0 ? 0.25 : 1)
             }
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(.white)

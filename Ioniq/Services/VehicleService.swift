@@ -191,6 +191,7 @@ enum DemoData {
         status.doorOpen = .init(frontLeft: false, frontRight: false, backLeft: false, backRight: false)
         status.trunkOpen = false
         status.hoodOpen = false
+        status.tirePressureWarning = .init(frontLeft: false, frontRight: false, rearLeft: false, rearRight: false, all: false)
         return status
     }()
 
