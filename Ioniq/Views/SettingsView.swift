@@ -37,6 +37,12 @@ struct SettingsView: View {
                         Text("/ kWh").foregroundStyle(Theme.secondary)
                     }
                 } footer: { Text("Used for the weekly cost estimate on the Charge tab.") }
+                Section {
+                    plugToggle("CCS chargers", .ccs, settings: settings)
+                    plugToggle("Tesla Superchargers (NACS)", .nacs, settings: settings)
+                } header: { Text("Public chargers") } footer: {
+                    Text("Which chargers the Map tab shows. 2025 and newer IONIQ 5s have the Tesla plug and come with a CCS adapter; older ones use a NACS adapter at Superchargers.")
+                }
                 if !store.isDemo {
                     Section {
                         Button {
@@ -67,6 +73,15 @@ struct SettingsView: View {
             .sheet(isPresented: $editingPin) { PinSheet() }
         }
     }
+}
+
+private func plugToggle(_ title: String, _ plug: PlugType, settings: AppSettings) -> some View {
+    Toggle(title, isOn: Binding(
+        get: { settings.chargerPlugs.contains(plug) },
+        set: { on in
+            if on { settings.chargerPlugs.insert(plug) }
+            else if settings.chargerPlugs.count > 1 { settings.chargerPlugs.remove(plug) }   // keep at least one
+        }))
 }
 
 struct PresetEditor: View {

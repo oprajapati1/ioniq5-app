@@ -9,4 +9,10 @@ DEVELOPMENT_TEAM =
 APP_GROUP = group.$(BUNDLE_PREFIX).ioniq
 CODE_SIGN_STYLE = Automatic
 
+// Charger data for the Map tab. Put your own keys in Local.xcconfig.
+// Free DOE key: https://developer.nlr.gov/signup/ (DEMO_KEY allows ~10 searches an hour).
+NLR_API_KEY = DEMO_KEY
+// Google Places key for live "3 of 4 free" counts, restricted to your bundle ID. Empty = no live counts.
+GOOGLE_PLACES_KEY =
+
 #include? "Local.xcconfig"

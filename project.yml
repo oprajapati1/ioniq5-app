@@ -36,6 +36,8 @@ targets:
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).refresh]
         AppGroup: $(APP_GROUP)
+        NLRApiKey: $(NLR_API_KEY)
+        PlacesApiKey: $(GOOGLE_PLACES_KEY)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
     settings:

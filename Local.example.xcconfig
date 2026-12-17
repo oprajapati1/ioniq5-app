@@ -1,3 +1,7 @@
 // Copy to Local.xcconfig (ignored by git) and fill in. ./setup.sh does this for you.
 BUNDLE_PREFIX = com.yourname
 DEVELOPMENT_TEAM = ABCDE12345
+
+// Optional, for chargers on the Map tab (see README):
+// NLR_API_KEY = your-free-key-from-developer.nlr.gov
+// GOOGLE_PLACES_KEY = your-places-key-restricted-to-your-bundle-id

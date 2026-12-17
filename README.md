@@ -131,6 +131,13 @@ A Spotify Wrapped-style look back at each month:
 
 - **Where you parked**, with the street address, and directions in **Apple Maps, Google Maps
   or Waze**.
+- **Public chargers**: flip the switch under the map from **Car** to **Chargers**. You get every
+  fast charger in view, on every network, from the US Department of Energy's station list, with
+  **live availability** from Google. Pins show the top speed for *your* plugs: teal has a free stall,
+  orange is all in use, dark means no live feed. Below the map, a list ranks them **Best** first
+  (free stalls, speed, distance, reliability), or by Closest or Fastest. Each row shows the network,
+  "5 of 20 free · 6 min ago", plugs, price and a **Go** button. The list follows the map as you
+  move it, and tapping a pin jumps to its row. The arrow in the map's corner brings you back to the car.
 - **Recent trips**, each with a **drive score** ring from 0 to 100.
 - Tap a trip for the breakdown. The score weighs **efficiency** (compared with *your* usual
   trip), **regen** and **top speed**, plus one tip on what would have helped most. You also see
@@ -281,6 +288,22 @@ it works over Wi-Fi as long as the Mac is awake and logged in and the phone is o
 - `./renew.sh --status`: when it expires, and the last runs.
 - `./renew.sh --unschedule`: turn it off.
 
+### 7. Charger data (optional)
+
+Chargers on the Map tab work out of the box with the DOE's shared `DEMO_KEY`, which allows only a
+few searches an hour. For your own keys, add these to `Local.xcconfig` and run `xcodegen`:
+
+```
+NLR_API_KEY = your-free-key            # https://developer.nlr.gov/signup/ (free, instant)
+GOOGLE_PLACES_KEY = your-places-key    # optional: live "3 of 4 free" counts
+```
+
+For the Google key: in Google Cloud, enable **Places API (New)**, create an API key, restrict
+it to **iOS apps** with your bundle ID (`<prefix>.ioniq`) and to Places API (New) only. Then, under
+**Quotas**, set `SearchTextRequest per day` to **32**. Google's free tier is 1,000 searches a
+month, so that cap keeps it free. The app also caps itself at 30 a day and reuses an area's
+counts for 3 minutes.
+
 ### 5. Make it yours
 
 - **Widgets:** long-press the Home Screen or Lock Screen, tap **Edit → Add Widget**, and search
@@ -325,6 +348,8 @@ xcodebuild test -project Ioniq.xcodeproj -scheme Ioniq -destination 'platform=iO
   App Group.
 - **App Intents** for Siri and Shortcuts.
 - **Swift Charts** for the efficiency and 12V charts.
+- **[DOE station API](https://developer.nlr.gov/docs/transportation/alt-fuel-stations-v1/)**
+  and **Google Places API (New)** for chargers and live availability.
 - **BGTaskScheduler** for background refresh.
 - **[BetterBlueKit](https://github.com/schmidtwmark/BetterBlueKit)** talks to Hyundai's
   Bluelink API.

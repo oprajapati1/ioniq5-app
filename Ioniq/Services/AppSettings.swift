@@ -36,6 +36,8 @@ final class AppSettings {
     var homeLayout: HomeLayout { didSet { save() } }
     /// Remind me when the car has been unlocked this long. 0 = off.
     var unlockReminderMinutes: Int { didSet { save() } }
+    /// Plugs this car can use at public chargers (with the adapters it carries).
+    var chargerPlugs: Set<PlugType> { didSet { save() } }
 
     private static let key = "settings.v1"
 
@@ -46,6 +48,7 @@ final class AppSettings {
         var pricePerKWh: Double
         var homeLayout: HomeLayout?
         var unlockReminderMinutes: Int?
+        var chargerPlugs: Set<PlugType>?
     }
 
     init() {
@@ -58,11 +61,14 @@ final class AppSettings {
         pricePerKWh = stored?.pricePerKWh ?? 0.17
         homeLayout = stored?.homeLayout ?? .centered
         unlockReminderMinutes = stored?.unlockReminderMinutes ?? 10
+        // 2025+ IONIQ 5s have the Tesla plug and come with a CCS adapter; older ones got NACS adapters.
+        chargerPlugs = stored?.chargerPlugs ?? [.ccs, .nacs]
     }
 
     private func save() {
         let stored = Stored(nickname: nickname, summer: summer, winter: winter, pricePerKWh: pricePerKWh,
-                            homeLayout: homeLayout, unlockReminderMinutes: unlockReminderMinutes)
+                            homeLayout: homeLayout, unlockReminderMinutes: unlockReminderMinutes,
+                            chargerPlugs: chargerPlugs)
         if let data = try? JSONEncoder().encode(stored) {
             UserDefaults.standard.set(data, forKey: Self.key)
         }
